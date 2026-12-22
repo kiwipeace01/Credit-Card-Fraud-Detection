@@ -1,29 +1,18 @@
 from django.shortcuts import render
 from django.http import HttpResponseRedirect
-from django.utils import translation
 from django.views.decorators.csrf import csrf_exempt
-from django import forms
-from pandas.core.frame import DataFrame
 import pymongo
 from django.conf import settings
 from .forms import AdminForm, LoginForm, SignForm, CardForm, TransactionForm
+from .fraud_check import is_suspicious
 import random
 import string
-from json import JSONEncoder
-import datetime
-import pandas as pd
-import json
-import math
-import numpy as np
-import pickle
-from sklearn.ensemble import GradientBoostingClassifier
 
 client = pymongo.MongoClient(settings.DB_NAME)
 db = client['Bank']
 users = db["Users"]
 
 # Create your views here.
-from django.http import HttpResponse
 
 @csrf_exempt
 def dashboard(request):
@@ -34,145 +23,31 @@ def dashboard(request):
 @csrf_exempt
 def admin(request):
     if request.method=="POST":
-        print("Time to calculate!")
         form = AdminForm(request.POST)
-        print(form,"\n")
-        details = users.find({'email':form.cleaned_data.get("email")},{'transactions' : 1} )
+        if form.is_valid():
+            email = form.cleaned_data.get("email")
+            user = users.find_one({'email':email})
+            # Without payments there is nothing to check, so the status stays "unknown"
+            if user and user["transactions"]:
+                if is_suspicious(user["transactions"]):
+                    status = "suspicious behaviour"
+                else:
+                    status = "normal behaviour"
+                users.update_one({'email':email}, {'$set': {'status':status}})
 
-        df = pd.DataFrame()
+    all_users = users.find({})
+    return render(request, 'vysh.html',{'all_users':all_users})
 
-        for record in details:
-            for x in record["transactions"]:
-                print(x)
-                df = df.append(x, ignore_index = True)
-
-        df['TX_DATETIME'] = pd.to_datetime(df['TX_DATETIME'], format="%Y-%m-%d %H:%M:%S")
-
-        # print(df.shape)
-
-        df.set_index('TX_DATETIME', drop=True, append=False, inplace=True, verify_integrity=False)
-
-        df = df.sort_index()
-        print(df.head(12))
-
-        date_1 = pd.to_datetime("2021-12-07 00:00:00", format="%Y-%m-%d %H:%M:%S")
-        date_7 = pd.to_datetime("2021-12-01 00:00:00", format="%Y-%m-%d %H:%M:%S")
-        date_30 = pd.to_datetime("2021-11-07 00:00:00", format="%Y-%m-%d %H:%M:%S")
-
-        #df['TX_DATETIME'] = df.index
-        df.reset_index(level=0, inplace=True)
-        df['TX_AMOUNT'] = df['TX_AMOUNT'].astype(float)
-        # print(df.dtypes)
-
-        avg_1 = df.loc[df["TX_DATETIME"] >= date_1,"TX_AMOUNT"].sum()/df.loc[df["TX_DATETIME"] >= date_1,"TX_AMOUNT"].count()
-        avg_7 = df.loc[df["TX_DATETIME"] >= date_7,"TX_AMOUNT"].sum()/df.loc[df["TX_DATETIME"] >= date_7,"TX_AMOUNT"].count()
-        avg_30 = df.loc[df["TX_DATETIME"] >= date_30,"TX_AMOUNT"].sum()/df.loc[df["TX_DATETIME"] >= date_30,"TX_AMOUNT"].count()
-
-        c1 = df.loc[df["TX_DATETIME"] >= date_1,"TX_AMOUNT"].count()
-        c7 = df.loc[df["TX_DATETIME"] >= date_7,"TX_AMOUNT"].count()
-        c30 = df.loc[df["TX_DATETIME"] >= date_30,"TX_AMOUNT"].count()
-
-        during_night = 0
-        during_weekend = 0
-
-        if(df.iloc[-1]["TX_TIME_SECONDS"] <=21600):
-            during_night = 1
-        else:
-            during_night = 0
-        
-        if(df.iloc[-1]["TX_DATETIME"].dayofweek >= 5):
-            during_weekend = 1
-        else:
-            during_weekend = 0
-
-        if(math.isnan(avg_1)):
-            avg_1=0
-        if(math.isnan(avg_7)):
-            avg_7=0
-        if(math.isnan(avg_30)):
-            avg_30=0
-
-        risk1 = np.random.normal(-3.396507 * math.pow(10,-15), 1.000007)
-        risk7 = np.random.normal(-3.317571 * math.pow(10,-16), 1.000007)
-        risk30 = np.random.normal(-6.552107 * math.pow(10,-16), 1.000007)
-
-        nbterminal1 = int(np.random.normal(1.163451 * math.pow(10,-15), 1.000007))
-        nbterminal7 = int(np.random.normal(-8.777878 * math.pow(10,-16), 1.000007))
-        nbterminal30 = int(np.random.normal(-6.280875 * math.pow(10,-17), 1.000007))
-        
-        # print("Risk", risk1, risk7, risk30)
-        # print("Nb terminals", nbterminal1, nbterminal7, nbterminal30)
-
-        # print("Averages:",avg_1,avg_7,avg_30)
-        # print("Counts:", c1,c7,c30)
-        
-        with open(r'C:\Users\Ishika Naik\nasscom\home\model_pickle2','rb') as f:
-            mp = pickle.load(f)
-            print("Model Loaded Successfully!")
-
-        test_df = pd.DataFrame([[df.iloc[-1]["TX_AMOUNT"], during_weekend,during_night, c1,avg_1,c7,avg_7,c30,avg_30,nbterminal1,risk1,nbterminal7,risk7,nbterminal30,risk30]], 
-        columns=['TX_AMOUNT', 'TX_DURING_WEEKEND', 'TX_DURING_NIGHT',
-       'CUSTOMER_ID_NB_TX_1DAY_WINDOW', 'CUSTOMER_ID_AVG_AMOUNT_1DAY_WINDOW',
-       'CUSTOMER_ID_NB_TX_7DAY_WINDOW', 'CUSTOMER_ID_AVG_AMOUNT_7DAY_WINDOW',
-       'CUSTOMER_ID_NB_TX_30DAY_WINDOW', 'CUSTOMER_ID_AVG_AMOUNT_30DAY_WINDOW',
-       'TERMINAL_ID_NB_TX_1DAY_WINDOW', 'TERMINAL_ID_RISK_1DAY_WINDOW',
-       'TERMINAL_ID_NB_TX_7DAY_WINDOW', 'TERMINAL_ID_RISK_7DAY_WINDOW',
-       'TERMINAL_ID_NB_TX_30DAY_WINDOW', 'TERMINAL_ID_RISK_30DAY_WINDOW'])
-
-        prediction = mp.predict(test_df)  
-
-        print("Prediction is =>>>>>>>>>>>>>>",prediction)
-
-        if(prediction==1):
-            users.update_one({'email':form.cleaned_data.get("email")}, {'$set':
-            {'status':"suspicious behaviour"}})
-        else:
-            users.update_one({'email':form.cleaned_data.get("email")}, {'$set':
-            {'status':"normal behaviour"}})          
-
-        all_users = users.find({})
-        print(all_users)
-        return render(request, 'vysh.html',{'all_users':all_users})
-    else:
-        all_users = users.find({})
-        return render(request, 'vysh.html',{'all_users':all_users})
-    
 
 @csrf_exempt
 def transaction(request):
     if request.method=="POST":
         form = TransactionForm(request.POST)
-        # print(form)
-
         if form.is_valid():
-            print("\n-------------Transaction Processed-----------\n")
-            seconds = (str(form.cleaned_data.get("date"))[17:19].lstrip('0'))
-            mins = (str(form.cleaned_data.get("date"))[14:16].lstrip('0'))
-            hrs = (str(form.cleaned_data.get("date"))[11:13].lstrip('0'))
-
-            if(seconds==""):
-                seconds = 0
-
-            if(mins==""):
-                mins=0
-            if(hrs==""):
-                hrs=0
-            mins = int(mins)
-            hrs = int(hrs)
-            print(seconds)
-            print(mins)
-            print(hrs)
-
-            total_sec = seconds + mins*60 + hrs*60*60
-            print(request.session['email'])
             users.update_one({'email':request.session['email']},
             { '$push': { 'transactions': 
-            {"TX_DATETIME" : (str(form.cleaned_data.get("date"))[:10])+" "+(str(form.cleaned_data.get("date"))[11:19]), 
-            "TX_TERMINAL_ID" : random.randint(1,5),
-            "TX_AMOUNT": form.cleaned_data.get("amount"),
-            "TX_TIME_SECONDS": total_sec,
-            "TX_TIME_DAYS":""}} })
-            print((form.cleaned_data.get("date")))
+            {"TX_DATETIME" : str(form.cleaned_data.get("date"))[:19],
+            "TX_AMOUNT": form.cleaned_data.get("amount")}} })
             return HttpResponseRedirect('http://127.0.0.1:8000/home/dashboard/')
     else:
         form = TransactionForm() 

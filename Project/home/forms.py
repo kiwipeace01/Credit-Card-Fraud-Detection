@@ -20,7 +20,7 @@ class CardForm(forms.Form):
 
 class TransactionForm(forms.Form):
     date = forms.DateTimeField()
-    amount = forms.CharField(max_length=100)
+    amount = forms.FloatField(min_value=0)
     cname = forms.CharField(max_length=100)
     ccnum = forms.CharField(max_length=100)
     expyear = forms.CharField(max_length=100) 
