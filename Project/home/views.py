@@ -6,6 +6,7 @@ import pymongo
 from django.conf import settings
 from .forms import AdminForm, LoginForm, SignForm, CardForm, TransactionForm
 from .fraud_check import is_suspicious
+from .shops import SHOPS
 import random
 import string
 
@@ -48,11 +49,12 @@ def transaction(request):
             users.update_one({'email':request.session['email']},
             { '$push': { 'transactions': 
             {"TX_DATETIME" : str(form.cleaned_data.get("date"))[:19],
+            "TX_TERMINAL_ID" : form.cleaned_data.get("shop"),
             "TX_AMOUNT": form.cleaned_data.get("amount")}} })
             return HttpResponseRedirect('http://127.0.0.1:8000/home/dashboard/')
     else:
         form = TransactionForm() 
-    return render(request, 'checkout.html',{})
+    return render(request, 'checkout.html',{'shops':SHOPS})
 
 @csrf_exempt
 def reg_card(request):

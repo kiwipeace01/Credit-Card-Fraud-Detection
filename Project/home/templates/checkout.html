@@ -51,7 +51,7 @@ body {
   border-radius: 3px;
 }
 
-input[type=text], input[type=number] {
+input[type=text], input[type=number], #shop {
   width: 100%;
   margin-bottom: 20px;
   padding: 12px;
@@ -163,6 +163,12 @@ span.price {
                 <input type="number" min="0" step="0.01" id="amount" name="amount" placeholder="$">
               </div>
             </div>
+            <label for="shop">Shop</label>
+            <select id="shop" name="shop">
+              {% for number, shop in shops.items %}
+              <option value="{{ number }}">{{ shop.name }}</option>
+              {% endfor %}
+            </select>
             <label for="cname">Name on Card</label>
             <input type="text" id="cname" name="cname" placeholder="Eg. John Doe">
             <label for="ccnum">Credit card number</label>
