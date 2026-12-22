@@ -1,6 +1,7 @@
 from django.shortcuts import render
 from django.http import HttpResponseRedirect
 from django.views.decorators.csrf import csrf_exempt
+from django.contrib.auth.hashers import check_password, make_password
 import pymongo
 from django.conf import settings
 from .forms import AdminForm, LoginForm, SignForm, CardForm, TransactionForm
@@ -85,14 +86,11 @@ def login(request):
     if request.method=="POST":
         form = LoginForm(request.POST)
         if form.is_valid():
-            print(form.cleaned_data.get("your_name"))
-            print(form.cleaned_data.get("your_pass"))
             if(form.cleaned_data.get("your_name")!="admin" and form.cleaned_data.get("your_pass")!="admin"):
-                request.session['email'] = form.cleaned_data.get("your_name")
                 details = users.find({'email':form.cleaned_data.get("your_name")})
                 for r in details:
-                    if(r["pwd"]==form.cleaned_data.get("your_pass")):
-                        print("Login Successful!")
+                    if(check_password(form.cleaned_data.get("your_pass"), r["pwd"])):
+                        request.session['email'] = form.cleaned_data.get("your_name")
                         return HttpResponseRedirect('http://127.0.0.1:8000/home/dashboard/')
             else:
                 request.session['email'] = form.cleaned_data.get("your_name")
@@ -107,21 +105,15 @@ def register(request):
     if request.method=="POST":
         form = SignForm(request.POST)
         if form.is_valid():
-            print(form.cleaned_data)
             if(form.cleaned_data.get("fpass") == form.cleaned_data.get("re_pass")):
                 x = users.find({'email':form.cleaned_data.get("email")})
                 if(len(list(x))==0):
-                    print("OK")
                     request.session['email'] = form.cleaned_data.get("email")
-                    print(form.cleaned_data.get("name"))
-                    print(form.cleaned_data.get("email"))
-                    print(form.cleaned_data.get("fpass"))
-
                     data = {
                         "name": form.cleaned_data.get("name"),
                         "status":"unknown",
                         "email" : form.cleaned_data.get("email"),
-                        "pwd" : form.cleaned_data.get("fpass"),
+                        "pwd" : make_password(form.cleaned_data.get("fpass")),
                         "transactions":[],
                         "card_no" : "Click Register Card to update these details",
                         "exp_date" : "Click Register Card to update these details",
@@ -132,12 +124,10 @@ def register(request):
                         "nationality":"Click Register Card to update these details",
                         "dob":""
                     }
-                    print(data)
                     users.insert_many([data])
                     return HttpResponseRedirect('http://127.0.0.1:8000/home/login/')
                 else:
                     form = SignForm() 
     else:
-        print("NOT VALID")
         form = SignForm() 
     return render(request, 'index.html',{})
